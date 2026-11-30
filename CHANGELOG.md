@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.1]
+
 ### Added
 - @twam: Allow `JLink.open()` to omit the port for hostnames, IPv4 addresses,
   and bracketed IPv6 addresses, defaulting to port 19020. Bracketed IPv6
