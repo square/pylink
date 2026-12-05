@@ -68,6 +68,14 @@ class TestUtil(unittest.TestCase):
 
         self.assertFalse(util.is_integer('4'))
         self.assertFalse(util.is_integer('Stranger Things'))
+        self.assertFalse(util.is_integer(1.5))
+        self.assertFalse(util.is_integer(1.0))
+        self.assertFalse(util.is_integer(float('inf')))
+        self.assertFalse(util.is_integer(float('nan')))
+        self.assertFalse(util.is_integer(True))
+        self.assertFalse(util.is_integer(False))
+        self.assertFalse(util.is_integer(1 + 2j))
+        self.assertFalse(util.is_integer(None))
 
     def test_is_natural(self):
         """Tests that the `is_natural()` method returns correctly.
@@ -84,6 +92,12 @@ class TestUtil(unittest.TestCase):
         self.assertFalse(util.is_natural(-1))
         self.assertFalse(util.is_natural('4'))
         self.assertFalse(util.is_natural('The 100'))
+        self.assertFalse(util.is_natural(1.5))
+        self.assertFalse(util.is_natural(1.0))
+        self.assertFalse(util.is_natural(True))
+        self.assertFalse(util.is_natural(False))
+        self.assertFalse(util.is_natural(1 + 2j))
+        self.assertFalse(util.is_natural(None))
 
     def test_is_os_64bit(self):
         """Tests that the ``is_os_64bit()`` method returns correctly.
@@ -202,6 +216,12 @@ class TestUtil(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             util.calculate_parity(-1)
+
+        with self.assertRaises(ValueError):
+            util.calculate_parity(1.5)
+
+        with self.assertRaises(ValueError):
+            util.calculate_parity(True)
 
 
 if __name__ == '__main__':
