@@ -1138,6 +1138,15 @@ class TestLibrary(unittest.TestCase):
         lib = library.Library(path)
         self.assertEqual(lib.dll_version(), 7.96)
 
+    @mock.patch('ctypes.cdll.LoadLibrary')
+    def test_dll_version_two_digit_major(self, mock_load_library):
+        path = "/Applications/SEGGER/JLink_V1010/libjlinkarm.dylib"
+        with mock.patch('pylink.library.open', mock.mock_open()):
+            lib = library.Library(path)
+
+        self.assertEqual(lib.dll_version(), 10.10)
+        mock_load_library.assert_called_once_with(path)
+
     @mock.patch('os.path.realpath')
     @mock.patch('ctypes.cdll.LoadLibrary')
     def test_dll_version_linux_symlinked_directory(self, _mock_load_library, mock_realpath):
