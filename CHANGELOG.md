@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.2]
+
+### Fixed
+
+- @twam: Fixed a regression in DLL version comparison where double digit major
+  numbers would report as a lower version than single digit major numbers
+  causing `@minimum_required` checks to fail.
+
 ## [2.1.1]
 
 ### Added
