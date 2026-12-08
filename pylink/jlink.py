@@ -78,6 +78,12 @@ class JLink(object):
         Returns:
           A decorator function.
         """
+        def version_key(sdk_version):
+            major, minor_and_revision = sdk_version.split('.')
+            return int(major), int(minor_and_revision[:2]), minor_and_revision[2:]
+
+        required_version = version_key(version)
+
         def _minimum_required(func):
             """Internal decorator that wraps around the given function.
 
@@ -102,7 +108,7 @@ class JLink(object):
                 Raises:
                   JLinkException: if the DLL's version is less than ``version``.
                 """
-                if list(self.version) < list(version):
+                if version_key(self.version) < required_version:
                     raise errors.JLinkException('Version %s required.' % version)
                 return func(self, *args, **kwargs)
             return wrapper

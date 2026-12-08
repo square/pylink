@@ -521,8 +521,10 @@ class Library(object):
             for path in (self._path, real_path):
                 match = re.search(r"JLink(?:_Linux)?_V(\d+)", path)
                 if match:
-                    num_part = match.group(1)
-                    return float(f"{num_part[0]}.{num_part[1:]}")
+                    digits = match.group(1)
+                    # The minor version uses the last two digits (e.g. V1010).
+                    major_length = max(1, len(digits) - 2)
+                    return float(f"{digits[:major_length]}.{digits[major_length:]}")
 
             match = re.search(r"libjlinkarm(?:_x86)?\.so\.(\d+)\.(\d+)", real_path)
             if match:

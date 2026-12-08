@@ -1341,6 +1341,9 @@ class TestJLink(unittest.TestCase):
         self.jlink.coresight_configure()
         self.dll.JLINKARM_CORESIGHT_Configure.assert_called_with('')
 
+        self.dll.JLINKARM_GetDLLVersion.return_value = 101000
+        self.jlink.coresight_configure()
+
     def test_jlink_coresight_configure_jtag(self):
         """Tests Coresight Configure over JTAG.
 
