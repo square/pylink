@@ -15,6 +15,7 @@
 
 from . import enums
 
+import numbers
 import platform
 import sys
 
@@ -28,11 +29,7 @@ def is_integer(val):
     Returns:
       ``True`` if the given value is an integer, otherwise ``False``.
     """
-    try:
-        val += 1
-    except TypeError:
-        return False
-    return True
+    return isinstance(val, numbers.Integral) and not isinstance(val, bool)
 
 
 def is_natural(val):
