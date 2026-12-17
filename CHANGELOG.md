@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- @martinpriestley: `register_list()` no longer stops at 256 registers. It now
+  grows its buffer until the whole list fits, up to `MAX_REGISTER_LIST_SIZE`
+  (8192), so registers such as the PC and general-purpose registers can be
+  found on RISC-V targets (#282). The new `max_num_cpu_registers` property
+  sets a fixed buffer size instead. `MAX_NUM_CPU_REGISTERS` is renamed to
+  `INITIAL_REGISTER_LIST_SIZE`.
+
 ## [2.1.2]
 
 ### Fixed

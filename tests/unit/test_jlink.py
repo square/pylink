@@ -3236,6 +3236,168 @@ class TestJLink(unittest.TestCase):
         self.assertTrue(isinstance(res, list))
         self.assertEqual(0, len(res))
 
+    def _mock_register_list(self, num_regs):
+        """Mocks ``JLINKARM_GetRegisterList()`` for a target with ``num_regs``
+        registers, indexed ``0`` to ``num_regs - 1``.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+          num_regs (int): number of registers the mock DLL reports
+
+        Returns:
+          List of the buffer sizes passed to each call.
+        """
+        calls = []
+
+        def register_list(buf, num_items):
+            calls.append(num_items)
+            count = min(num_items, num_regs)
+            for i in range(count):
+                buf[i] = i
+            return count
+
+        self.dll.JLINKARM_GetRegisterList.side_effect = register_list
+        return calls
+
+    def test_jlink_register_list_grows_buffer(self):
+        """Tests that ``register_list()`` grows its buffer to fetch more than
+        the initial number of registers.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        calls = self._mock_register_list(4225)
+
+        res = self.jlink.register_list()
+        self.assertEqual(list(range(4225)), res)
+        self.assertEqual([256, 1024, 4096, 8192], calls)
+
+    def test_jlink_register_list_does_not_cache(self):
+        """Tests that ``register_list()`` grows its buffer from the initial
+        size on every call.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        calls = self._mock_register_list(4225)
+        self.jlink.register_list()
+        del calls[:]
+
+        self.assertEqual(4225, len(self.jlink.register_list()))
+        self.assertEqual([256, 1024, 4096, 8192], calls)
+
+    def test_jlink_register_list_maximum(self):
+        """Tests that ``register_list()`` handles a list one entry smaller than
+        ``MAX_REGISTER_LIST_SIZE``.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        num_regs = self.jlink.MAX_REGISTER_LIST_SIZE - 1
+        calls = self._mock_register_list(num_regs)
+
+        res = self.jlink.register_list()
+        self.assertEqual(num_regs, len(res))
+        self.assertEqual([256, 1024, 4096, 8192], calls)
+
+    def test_jlink_register_list_too_many(self):
+        """Tests that ``register_list()`` raises an exception if the register
+        list fills a ``MAX_REGISTER_LIST_SIZE`` buffer.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        calls = self._mock_register_list(self.jlink.MAX_REGISTER_LIST_SIZE)
+
+        with self.assertRaises(JLinkException):
+            self.jlink.register_list()
+        self.assertEqual([256, 1024, 4096, 8192], calls)
+
+    def test_jlink_register_list_fixed_size(self):
+        """Tests that ``register_list()`` makes a single call when
+        ``max_num_cpu_registers`` is set, even if the buffer comes back full.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        calls = self._mock_register_list(4225)
+
+        self.jlink.max_num_cpu_registers = 300
+        self.assertEqual(list(range(300)), self.jlink.register_list())
+        self.assertEqual([300], calls)
+
+    def test_jlink_register_list_fixed_size_above_maximum(self):
+        """Tests that ``max_num_cpu_registers`` is not limited by
+        ``MAX_REGISTER_LIST_SIZE``.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        num_regs = self.jlink.MAX_REGISTER_LIST_SIZE + 100
+        calls = self._mock_register_list(num_regs)
+
+        self.jlink.max_num_cpu_registers = num_regs + 1
+        self.assertEqual(num_regs, len(self.jlink.register_list()))
+        self.assertEqual([num_regs + 1], calls)
+
+    def test_jlink_max_num_cpu_registers(self):
+        """Tests the ``max_num_cpu_registers`` property.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self.assertIsNone(self.jlink.max_num_cpu_registers)
+
+        self.jlink.max_num_cpu_registers = 512
+        self.assertEqual(512, self.jlink.max_num_cpu_registers)
+
+        self.jlink.max_num_cpu_registers = None
+        self.assertIsNone(self.jlink.max_num_cpu_registers)
+
+        for value in (0, -1, 1.5, '256'):
+            with self.assertRaises(ValueError):
+                self.jlink.max_num_cpu_registers = value
+
+    def test_jlink_register_read_from_name_beyond_initial_size(self):
+        """Tests reading a register by name whose index is beyond the initial
+        register list size, as with the PC on RISC-V.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._mock_register_list(4225)
+        names = dict((idx, ctypes.c_char_p(('R%d' % idx).encode())) for idx in range(4224))
+        names[4224] = ctypes.c_char_p(b'PC')
+        self.dll.JLINKARM_GetRegisterName.side_effect = lambda idx: names[idx]
+        self.dll.JLINKARM_ReadReg.return_value = 0x1234
+
+        self.assertEqual(0x1234, self.jlink.register_read('PC'))
+        self.dll.JLINKARM_ReadReg.assert_called_once_with(4224)
+
     def test_jlink_register_name(self):
         """Tests the J-Link ``register_name()`` method.
 
@@ -4195,9 +4357,10 @@ class TestJLink(unittest.TestCase):
           ``None``
         """
         def register_list(buf, num_items):
-            for i in range(num_items):
+            num_regs = min(num_items, 10)
+            for i in range(num_regs):
                 buf[i] = i
-            return num_items
+            return num_regs
 
         self.dll.JLINKARM_ReadRegs.return_value = 0
         self.dll.JLINKARM_GetRegisterList.side_effect = register_list
@@ -4302,9 +4465,10 @@ class TestJLink(unittest.TestCase):
           ``None``
         """
         def register_list(buf, num_items):
-            for i in range(num_items):
+            num_regs = min(num_items, 10)
+            for i in range(num_regs):
                 buf[i] = i
-            return num_items
+            return num_regs
 
         self.dll.JLINKARM_WriteRegs.return_value = 0
         self.dll.JLINKARM_GetRegisterList.side_effect = register_list
