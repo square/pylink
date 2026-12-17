@@ -48,8 +48,11 @@ class JLink(object):
     # so we base this number on that.  Other models have 80 bytes.
     MAX_BUF_SIZE = 336
 
-    # Maximum number of CPU registers.
-    MAX_NUM_CPU_REGISTERS = 256
+    # Initial buffer size for ``register_list()``.
+    INITIAL_REGISTER_LIST_SIZE = 256
+
+    # Largest buffer ``register_list()`` will grow to.
+    MAX_REGISTER_LIST_SIZE = 8192
 
     # Maximum speed (in kHz) that can be passed to `set_speed()`.
     MAX_JTAG_SPEED = 50000
@@ -313,6 +316,9 @@ class JLink(object):
         self._swo_enabled = False
         self._lock = None
         self._device = None
+
+        # Fixed buffer size for ``register_list()``; ``None`` to grow as needed.
+        self._max_num_cpu_registers = None
 
         # Track the number of .open() calls to avoid multiple calls to
         # JLINKARM_Close, which can cause a crash.
@@ -2532,6 +2538,42 @@ class JLink(object):
         """
         return self._dll.JLINKARM_GetDeviceFamily()
 
+    @property
+    def max_num_cpu_registers(self):
+        """Returns the maximum number of CPU registers.
+
+        Args:
+          self (JLink): the ``JLink`` instance
+
+        Returns:
+          ``None`` if the maximum number of CPU registers was not set,
+          otherwise the number set.
+        """
+        return self._max_num_cpu_registers
+
+    @max_num_cpu_registers.setter
+    def max_num_cpu_registers(self, num_registers):
+        """Setter for the maximum number of CPU registers ``register_list()``
+        fetches.
+
+        Use this if the default limit or automatic sizing in ``register_list()``
+        does not suit a target.
+
+        Args:
+          self (JLink): the ``JLink`` instance
+          num_registers (int): number of registers to fetch, or ``None`` to
+            size automatically
+
+        Returns:
+          ``None``
+
+        Raises:
+          ValueError: if ``num_registers`` is not ``None`` or a positive integer.
+        """
+        if num_registers is not None and (not isinstance(num_registers, int) or num_registers <= 0):
+            raise ValueError('Expected a positive integer or None, got %r.' % (num_registers,))
+        self._max_num_cpu_registers = num_registers
+
     @connection_required
     def register_list(self):
         """Returns a list of the indices for the CPU registers.
@@ -2539,16 +2581,32 @@ class JLink(object):
         The returned indices can be used to read the register content or grab
         the register name.
 
+        By default, all of the target's registers are returned (up to
+        ``MAX_REGISTER_LIST_SIZE-1``). If ``max_num_cpu_registers`` is set, at
+        most that many are returned.
+
         Args:
           self (JLink): the ``JLink`` instance
 
         Returns:
           List of registers.
+
+        Raises:
+          JLinkException: if ``max_num_cpu_registers`` is not set and the
+            target has ``MAX_REGISTER_LIST_SIZE`` or more registers.
         """
-        num_items = self.MAX_NUM_CPU_REGISTERS
-        buf = (ctypes.c_uint32 * num_items)()
-        num_regs = self._dll.JLINKARM_GetRegisterList(buf, num_items)
-        return buf[:num_regs]
+        fixed_size = self.max_num_cpu_registers
+        num_items = fixed_size or self.INITIAL_REGISTER_LIST_SIZE
+        while True:
+            buf = (ctypes.c_uint32 * num_items)()
+            num_regs = self._dll.JLINKARM_GetRegisterList(buf, num_items)
+            if num_regs < num_items or fixed_size:
+                return buf[:num_regs]
+            if num_items >= self.MAX_REGISTER_LIST_SIZE:
+                raise errors.JLinkException(
+                    'Register list does not fit in %d entries; set max_num_cpu_registers to override.'
+                    % self.MAX_REGISTER_LIST_SIZE)
+            num_items = min(num_items * 4, self.MAX_REGISTER_LIST_SIZE)
 
     @connection_required
     def register_name(self, register_index):
