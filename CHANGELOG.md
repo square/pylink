@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- @stevenk05: `JLink` now caches the register name to index lookup used by
+  `register_read()`, `register_write()` and their `_multiple` variants when
+  given register names, so the DLL is no longer asked for every register name
+  on each access (#289). The cache is cleared by `open()`, `close()` and
+  `connect()`, and by the new `clear_register_cache()`. A name now maps to the
+  register index that `register_list()` reports for it, rather than to its
+  position in that list.
+
 ## [2.1.2]
 
 ### Fixed

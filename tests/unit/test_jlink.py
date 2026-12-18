@@ -4318,6 +4318,195 @@ class TestJLink(unittest.TestCase):
         self.assertEqual(list(indices), [0, 1])
         self.assertEqual(list(values), [0xFF] * count)
 
+    def _set_up_named_registers(self, indices):
+        """Sets up the DLL to report registers ``R<index>`` at ``indices``.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+          indices (list): register indices for ``register_list()`` to return
+
+        Returns:
+          ``None``
+        """
+        def register_list(buf, num_items):
+            for i, idx in enumerate(indices):
+                buf[i] = idx
+            return len(indices)
+
+        self.dll.JLINKARM_GetRegisterList.side_effect = register_list
+        self.dll.JLINKARM_GetRegisterName.side_effect = lambda idx: 'R{}'.format(idx).encode()
+
+    def test_jlink_register_name_lookup_is_cached(self):
+        """Tests that named register accesses only look the names up once.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0, 1, 2])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+        self.dll.JLINKARM_WriteReg.return_value = 0
+        self.dll.JLINKARM_ReadRegs.return_value = 0
+        self.dll.JLINKARM_WriteRegs.return_value = 0
+
+        self.assertEqual(0xFF, self.jlink.register_read('R1'))
+        self.assertEqual(0xFF, self.jlink.register_read('R2'))
+        self.jlink.register_write('R0', 0x1)
+        self.jlink.register_read_multiple(['R0', 'R1'])
+        self.jlink.register_write_multiple(['R1', 'R2'], [0x1, 0x2])
+
+        self.assertEqual(1, self.dll.JLINKARM_GetRegisterList.call_count)
+        self.assertEqual(3, self.dll.JLINKARM_GetRegisterName.call_count)
+        self.assertEqual([1, 2], [c[0][0] for c in self.dll.JLINKARM_ReadReg.call_args_list])
+        self.assertEqual(0, self.dll.JLINKARM_WriteReg.call_args[0][0])
+
+    def test_jlink_register_name_lookup_uses_register_index(self):
+        """Tests that a name maps to the register's index, not its position.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0, 1, 4224])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+
+        self.assertEqual(0xFF, self.jlink.register_read('R4224'))
+        self.dll.JLINKARM_ReadReg.assert_called_once_with(4224)
+
+    def test_jlink_register_name_lookup_keeps_first_duplicate(self):
+        """Tests that a duplicated name maps to its first index.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([3, 7])
+        self.dll.JLINKARM_GetRegisterName.side_effect = lambda idx: b'PC'
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+
+        self.jlink.register_read('PC')
+        self.dll.JLINKARM_ReadReg.assert_called_once_with(3)
+
+    def test_jlink_register_name_lookup_unknown_name(self):
+        """Tests that an unknown name still raises, and keeps the cache.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0, 1])
+
+        for _ in range(2):
+            with self.assertRaises(JLinkException) as exception:
+                self.jlink.register_read('PC')
+            self.assertEqual('No register found matching name: PC. (available registers: R0, R1)',
+                             str(exception.exception))
+
+        self.assertEqual(1, self.dll.JLINKARM_GetRegisterList.call_count)
+
+    def test_jlink_clear_register_cache(self):
+        """Tests that clearing the cache makes the next lookup rebuild it.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0, 1])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+
+        self.jlink.register_read('R0')
+        self.jlink.clear_register_cache()
+        self._set_up_named_registers([5])
+        self.jlink.register_read('R5')
+
+        self.assertEqual(2, self.dll.JLINKARM_GetRegisterList.call_count)
+        self.dll.JLINKARM_ReadReg.assert_called_with(5)
+
+    def test_jlink_register_cache_cleared_on_open(self):
+        """Tests that ``open()`` clears the register name cache.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+        self.dll.JLINKARM_SelectIP.return_value = 0
+        self.dll.JLINKARM_OpenEx.return_value = 0
+
+        self.jlink.register_read('R0')
+        self.jlink.open(ip_addr='127.0.0.1:80')
+        self.assertIsNone(self.jlink._register_index_cache)
+
+    def test_jlink_register_cache_cleared_on_close(self):
+        """Tests that the last ``close()`` clears the register name cache.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+        self.dll.JLINKARM_SelectIP.return_value = 0
+        self.dll.JLINKARM_OpenEx.return_value = 0
+
+        self.jlink.open(ip_addr='127.0.0.1:80')
+        self.jlink.open(ip_addr='127.0.0.1:80')
+        self.jlink.register_read('R0')
+
+        # A nested close does not close the DLL, so the cache stays.
+        self.jlink.close()
+        self.assertIsNotNone(self.jlink._register_index_cache)
+
+        self.jlink.close()
+        self.assertIsNone(self.jlink._register_index_cache)
+
+    @mock.patch('time.sleep')
+    def test_jlink_register_cache_cleared_on_connect(self, mock_sleep):
+        """Tests that ``connect()`` clears the register name cache.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+          mock_sleep (Mock): mocked sleep function
+
+        Returns:
+          ``None``
+        """
+        self._set_up_named_registers([0])
+        self.dll.JLINKARM_ReadReg.return_value = 0xFF
+        self.dll.JLINKARM_ExecCommand.return_value = 0
+        self.dll.JLINKARM_IsOpen.return_value = 1
+        self.dll.JLINKARM_EMU_IsConnected.return_value = 1
+        self.dll.JLINKARM_IsConnected.return_value = 1
+        self.dll.JLINKARM_Connect.return_value = 0
+        self.dll.JLINKARM_IsHalted.return_value = 0
+        self.dll.JLINKARM_DEVICE_GetIndex.return_value = 1
+
+        self.jlink.supported_device = mock.Mock()
+        self.jlink.supported_device.return_value = mock.Mock()
+        self.jlink.supported_device.return_value.name = 'device'
+
+        self.jlink.register_read('R0')
+        self.jlink.connect('device', speed='auto')
+        self.assertIsNone(self.jlink._register_index_cache)
+
+        self.jlink.register_read('R0')
+        self.assertEqual(2, self.dll.JLINKARM_GetRegisterList.call_count)
+
     def test_jlink_ice_register_read_success(self):
         """Tests successfully reading from an ICE register.
 

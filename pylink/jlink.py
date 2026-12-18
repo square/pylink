@@ -314,6 +314,11 @@ class JLink(object):
         self._lock = None
         self._device = None
 
+        # Cached register name to register index lookup, built on first use by
+        # ``_get_register_index_from_name()``.  Cleared whenever the emulator
+        # is opened, closed, or connected to a target.
+        self._register_index_cache = None
+
         # Track the number of .open() calls to avoid multiple calls to
         # JLINKARM_Close, which can cause a crash.
         self._open_refcount = 0
@@ -426,6 +431,12 @@ class JLink(object):
         """
         Converts a register name to a register index
 
+        The name to index lookup is built from ``register_list()`` and
+        ``register_name()`` on first use and cached, so later calls do not
+        query the DLL again.  The cache is cleared by ``open()``, ``close()``
+        and ``connect()``, and can be cleared by hand with
+        ``clear_register_cache()``.
+
         Args:
             self (JLink): the ``JLink`` instance
             register (str): the register name
@@ -433,14 +444,36 @@ class JLink(object):
         Returns:
           ``int``
         """
-        regs = list(self.register_name(idx) for idx in self.register_list())
+        if self._register_index_cache is None:
+            lookup = {}
+            for idx in self.register_list():
+                # Keep the first index for a name, as ``list.index()`` did.
+                lookup.setdefault(self.register_name(idx), idx)
+            self._register_index_cache = lookup
+
+        regs = self._register_index_cache
         if isinstance(register, str):
             try:
-                result = regs.index(register)
-            except ValueError:
+                result = regs[register]
+            except KeyError:
                 error_message = "No register found matching name: {}. (available registers: {})"
                 raise errors.JLinkException(error_message.format(register, ', '.join(regs)))
         return result
+
+    def clear_register_cache(self):
+        """Clears the cached register name to index lookup.
+
+        The lookup is rebuilt on the next register access by name.  It is
+        cleared automatically by ``open()``, ``close()`` and ``connect()``;
+        call this if the target's registers change in some other way.
+
+        Args:
+          self (JLink): the ``JLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self._register_index_cache = None
 
     def opened(self):
         """Returns whether the DLL is open.
@@ -720,6 +753,8 @@ class JLink(object):
             self._open_refcount += 1
             return None
 
+        self.clear_register_cache()
+
         # For some reason, the J-Link driver complains if this isn't called
         # first (may have something to do with it trying to establish a
         # connection).  Without this call, it will log an error stating
@@ -829,6 +864,7 @@ class JLink(object):
             return None
 
         self._coresight_configured = False
+        self.clear_register_cache()
 
         self._dll.JLINKARM_Close()
 
@@ -1166,6 +1202,9 @@ class JLink(object):
           JLinkException: if connection fails to establish.
           TypeError: if given speed is invalid
         """
+
+        # A new target (or core) may have a different register layout.
+        self.clear_register_cache()
 
         if verbose:
             self.exec_command('EnableRemarks = 1')
