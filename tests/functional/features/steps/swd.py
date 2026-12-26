@@ -77,4 +77,4 @@ def step_should_see_swd(context):
         # the SVC call (always 0), and step over the breakpointed instruction.
         jlink.register_write(0x0, 0)
         jlink.step(thumb=True)
-        assert jlink.restart(num_instructions=2, skip_breakpoints=True)
+        assert jlink.resume(num_instructions=2, skip_breakpoints=True)
