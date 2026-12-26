@@ -32,6 +32,7 @@ import operator
 import os
 import sys
 import time
+import warnings
 
 
 logger = logging.getLogger(__name__)
@@ -2365,8 +2366,11 @@ class JLink(object):
         self._dll.JLINKARM_ResetTRST()
 
     @connection_required
-    def restart(self, num_instructions=0, skip_breakpoints=False):
-        """Restarts the CPU core and simulates/emulates instructions.
+    def resume(self, num_instructions=0, skip_breakpoints=False):
+        """Resumes the CPU core from where it was halted.
+
+        The target is not reset, so registers and memory keep their values.
+        Use ``reset()`` to reset the target.
 
         Note:
           This is a no-op if the CPU isn't halted.
@@ -2378,7 +2382,7 @@ class JLink(object):
           skip_breakpoints (bool): skip current breakpoint (default: ``False``)
 
         Returns:
-          ``True`` if device was restarted, otherwise ``False``.
+          ``True`` if device was resumed, otherwise ``False``.
 
         Raises:
           ValueError: if instruction count is not a natural number.
@@ -2396,6 +2400,28 @@ class JLink(object):
         self._dll.JLINKARM_GoEx(num_instructions, flags)
 
         return True
+
+    def restart(self, num_instructions=0, skip_breakpoints=False):
+        """Resumes the CPU core. Despite the name, this does not reset it.
+
+        Deprecated:
+          Use ``resume()`` instead.
+
+        Args:
+          self (JLink): the ``JLink`` instance
+          num_instructions (int): number of instructions to simulate, defaults
+            to zero
+          skip_breakpoints (bool): skip current breakpoint (default: ``False``)
+
+        Returns:
+          ``True`` if device was resumed, otherwise ``False``.
+
+        Raises:
+          ValueError: if instruction count is not a natural number.
+        """
+        warnings.warn('.restart() is deprecated, please use .resume() instead',
+                      DeprecationWarning, stacklevel=2)
+        return self.resume(num_instructions, skip_breakpoints)
 
     @connection_required
     @decorators.async_decorator

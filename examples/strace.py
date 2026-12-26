@@ -58,7 +58,7 @@ def strace(device, trace_address, breakpoint_address):
     # will execute.
     bphandle = jlink.breakpoint_set(breakpoint_address, thumb=True)
     trhandle = jlink.strace_code_fetch_event(op, address=trace_address)
-    jlink.restart()
+    jlink.resume()
     time.sleep(1)
 
     # Run until the CPU halts due to the breakpoint being hit.

@@ -2991,8 +2991,8 @@ class TestJLink(unittest.TestCase):
         self.jlink.reset_tap()
         self.dll.JLINKARM_ResetTRST.assert_called_once()
 
-    def test_jlink_restart_invalid_instructions(self):
-        """Tests J-Link ``restart()`` with an invalid number of ops to
+    def test_jlink_resume_invalid_instructions(self):
+        """Tests J-Link ``resume()`` with an invalid number of ops to
         simulate.
 
         Args:
@@ -3002,15 +3002,15 @@ class TestJLink(unittest.TestCase):
           ``None``
         """
         with self.assertRaises(ValueError):
-            self.jlink.restart(-1)
+            self.jlink.resume(-1)
 
         with self.assertRaises(ValueError):
-            self.jlink.restart('dog')
+            self.jlink.resume('dog')
 
-    def test_jlink_restart_not_halted(self):
-        """Tests J-Link ``restart()`` when the target is not halted.
+    def test_jlink_resume_not_halted(self):
+        """Tests J-Link ``resume()`` when the target is not halted.
 
-        If the target is not halted, ``restart()`` is a no-op.
+        If the target is not halted, ``resume()`` is a no-op.
 
         Args:
           self (TestJLink): the ``TestJLink`` instance
@@ -3021,10 +3021,10 @@ class TestJLink(unittest.TestCase):
         self.jlink.halted = mock.Mock()
         self.jlink.halted.return_value = False
 
-        self.assertEqual(False, self.jlink.restart())
+        self.assertEqual(False, self.jlink.resume())
 
-    def test_jlink_restarted(self):
-        """Tests J-Link ``restart()`` successfully restarting the target.
+    def test_jlink_resumed(self):
+        """Tests J-Link ``resume()`` successfully resuming the target.
 
         Args:
           self (TestJLink): the ``TestJLink`` instance
@@ -3035,12 +3035,30 @@ class TestJLink(unittest.TestCase):
         self.jlink.halted = mock.Mock()
         self.jlink.halted.return_value = True
 
-        self.assertEqual(True, self.jlink.restart())
+        self.assertEqual(True, self.jlink.resume())
         self.dll.JLINKARM_GoEx.assert_called_once_with(0, 0)
 
         self.dll.JLINKARM_GoEx = mock.Mock()
 
-        self.assertEqual(True, self.jlink.restart(10, skip_breakpoints=True))
+        self.assertEqual(True, self.jlink.resume(10, skip_breakpoints=True))
+        self.dll.JLINKARM_GoEx.assert_called_once_with(10, enums.JLinkFlags.GO_OVERSTEP_BP)
+
+    def test_jlink_restart_deprecated(self):
+        """Tests J-Link ``restart()`` warns the caller and resumes the target.
+
+        Args:
+          self (TestJLink): the ``TestJLink`` instance
+
+        Returns:
+          ``None``
+        """
+        self.jlink.halted = mock.Mock()
+        self.jlink.halted.return_value = True
+
+        with self.assertWarns(DeprecationWarning) as cm:
+            self.assertEqual(True, self.jlink.restart(10, skip_breakpoints=True))
+
+        self.assertEqual(__file__, cm.filename)
         self.dll.JLINKARM_GoEx.assert_called_once_with(10, enums.JLinkFlags.GO_OVERSTEP_BP)
 
     @mock.patch('time.sleep')

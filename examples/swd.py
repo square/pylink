@@ -93,7 +93,7 @@ def serial_wire_viewer(jlink_serial, device):
 
             jlink.register_write(0x0, 0)
             jlink.step(thumb=True)
-            jlink.restart(2, skip_breakpoints=True)
+            jlink.resume(2, skip_breakpoints=True)
 
             sys.stdout.write(read)
             sys.stdout.flush()
